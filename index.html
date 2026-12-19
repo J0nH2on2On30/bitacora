@@ -150,6 +150,10 @@ const fila=(id,a,b,c)=>`<button class="row" data-ed="${E(id)}"><span>${a}<br><sm
 // Saldo de hoy por cuenta; '' es el efectivo.
 const neto=c=>sum(de('mov').filter(x=>x.fecha<=hoy()),x=>x.t==='trans'?(x.hacia===c?x.monto:0)-((x.cta||'')===c?x.monto:0):(x.cta||'')!==c?0:x.t==='ingreso'?x.monto:-x.monto);
 const saldoDe=c=>r2((c?items.find(i=>i.id===c)?.saldo||0:cfg.saldo)+neto(c)),nomCta=c=>c?items.find(i=>i.id===c)?.nombre||'Cuenta eliminada':'Efectivo';
+// Crédito que se devuelve cada mes: saldo negativo = lo que se debe.
+const debe=c=>Math.max(0,-saldoDe(c.id));
+function vence(dia){const n=new Date(),d=(y,m)=>new Date(y,m,Math.min(dia,new Date(y,m+1,0).getDate())),h0=new Date(n.getFullYear(),n.getMonth(),n.getDate());let f=d(n.getFullYear(),n.getMonth());if(f<h0)f=d(n.getFullYear(),n.getMonth()+1);return{txt:f.getDate()+' de '+MES[f.getMonth()].toLowerCase(),dias:Math.round((f-h0)/864e5)}}
+const filaCred=c=>{const u=debe(c),l=c.limite||0,v=vence(c.dia||1);return fila(c.id,E(c.nombre),u?`<span class="${v.dias<=5?'warn':''}">Devolver antes del ${v.txt}</span>`:'Nada por devolver',u?'Debo '+$$(u):$$(0))+`<div class="bar"><i style="width:${l?Math.min(100,u/l*100):0}%"></i></div><div class="fl sp" style="margin-bottom:8px"><small class="${u>l?'warn':''}">${u>l?'Pasa el límite por '+$$(u-l):'Disponible '+$$(l-u)+' de '+$$(l)}</small>${u?`<button data-dev="${E(c.id)}">Devolver</button>`:''}</div>`};
 const ultCta=()=>{const m=de('mov').filter(x=>x.t!=='trans').sort((a,b)=>(b.ts||0)-(a.ts||0))[0],c=m?m.cta||'':de('cuenta')[0]?.id||'';return c&&!items.some(i=>i.id===c)?'':c};
 const cuando=i=>MES[i%12].toLowerCase()+' de '+(2027+Math.floor(i/12));
 
@@ -173,7 +177,7 @@ function pintar(){
   <div class="esc" role="img" aria-label="Gastado ${$$(f.gasR)}${plan?' de '+$$(plan):''}"><i style="left:${x}%"></i>${esHoy&&plan?`<u style="left:${rit/tope*100}%"></u>`:''}<span style="left:0">Gastado ${$$(f.gasR)}</span><span style="right:0">${plan?'Plan '+$$(plan):''}</span></div>
   ${esHoy&&plan?`<p class="mut">${f.gasR>rit?'<span class="warn">Vas más rápido que el plan.</span>':'Vas dentro del ritmo.'} La marca negra es lo previsto para hoy.</p>`:''}
   <div class="trio"><span><small>Ingresos</small><b>${$$(f.ingR)}</b></span><span><small>Deudas</small><b>${$$(f.pagR)}</b></span><span><small>Invertido</small><b>${$$(f.apoR)}</b></span></div>
-  <h2>Mis cuentas</h2>${[{id:'',nombre:'Efectivo'},...de('cuenta')].map(c=>{const s=saldoDe(c.id);return fila(c.id||'config',E(c.nombre),c.id?'Saldo de hoy':'En mano, hoy',`<span class="${s<0?'warn':''}">${$$(s)}</span>`)}).join('')}<div class="fl sp" style="padding:12px 0"><span>Total</span><b>${$$(saldoDe('')+sum(de('cuenta'),c=>saldoDe(c.id)))}</b></div><button data-new="cuenta">Agregar cuenta</button>
+  <h2>Mis cuentas</h2>${[{id:'',nombre:'Efectivo'},...de('cuenta')].map(c=>{if(c.t==='cred')return filaCred(c);const s=saldoDe(c.id);return fila(c.id||'config',E(c.nombre),c.id?'Saldo de hoy':'En mano, hoy',`<span class="${s<0?'warn':''}">${$$(s)}</span>`)}).join('')}<div class="fl sp" style="padding:12px 0"><span>Total${de('cuenta').some(c=>c.t==='cred')?'<br><small>Ya descuenta el crédito por devolver</small>':''}</span><b>${$$(saldoDe('')+sum(de('cuenta'),c=>saldoDe(c.id)))}</b></div><button data-new="cuenta">Agregar cuenta</button>
   ${C.length?'<h2>En qué se fue</h2>'+C.map(([n,v])=>`<div class="fl sp"><span>${E(n)}</span><span>${$$(v)}</span></div><div class="bar"><i style="width:${v/C[0][1]*100}%"></i></div>`).join(''):''}`;
   pintarMovs();
   // Proyección
@@ -211,7 +215,7 @@ async function copia(){const n='bitacora-2027-copia-'+new Date().toLocaleDateStr
   try{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});else{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9e4)}
     localStorage.setItem('finanzas2027-copia',Date.now());pintar();avisar('Copia lista.')}catch(e){if(e.name!=='AbortError')avisar('No se pudo crear la copia.')}}
 function valida(j){if(j?.app!=='finanzas2027'||!j.datos||typeof j.datos!=='object')return null;const o={},N=(...v)=>v.every(x=>Number.isFinite(x)&&x>=0),M=x=>Number.isInteger(x)&&x>=0&&x<12;
-  for(const[id,d]of Object.entries(j.datos)){const ok=d&&(d.k==='cfg'?Number.isFinite(d.saldo)&&N(d.variable):d.k==='cuenta'?Number.isFinite(d.saldo)&&typeof d.nombre==='string':d.k==='mov'?N(d.monto)&&/^\d{4}-\d\d-\d\d$/.test(d.fecha)&&d.fecha>=INI&&d.fecha<=FIN&&['gasto','ingreso','deuda','inv','trans'].includes(d.t):d.k==='fijo'?N(d.monto)&&M(d.desde)&&M(d.hasta):d.k==='deuda'?N(d.saldo,d.tasa,d.cuota)&&(d.desde===-1||M(d.desde)):d.k==='inv'?N(d.saldo,d.tasa,d.aporte)&&(d.desde===-1||M(d.desde)):false);if(!ok)return null;o[id]=d}return o}
+  for(const[id,d]of Object.entries(j.datos)){const ok=d&&(d.k==='cfg'?Number.isFinite(d.saldo)&&N(d.variable):d.k==='cuenta'?Number.isFinite(d.saldo)&&typeof d.nombre==='string'&&(d.t!=='cred'||N(d.limite)&&Number.isInteger(d.dia)&&d.dia>=1&&d.dia<=31):d.k==='mov'?N(d.monto)&&/^\d{4}-\d\d-\d\d$/.test(d.fecha)&&d.fecha>=INI&&d.fecha<=FIN&&['gasto','ingreso','deuda','inv','trans'].includes(d.t):d.k==='fijo'?N(d.monto)&&M(d.desde)&&M(d.hasta):d.k==='deuda'?N(d.saldo,d.tasa,d.cuota)&&(d.desde===-1||M(d.desde)):d.k==='inv'?N(d.saldo,d.tasa,d.aporte)&&(d.desde===-1||M(d.desde)):false);if(!ok)return null;o[id]=d}return o}
 $('arch').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;let o=null;try{o=valida(JSON.parse(await f.text()))}catch{}
   if(!o)return avisar('Ese archivo no es una copia válida. No se cambió nada.');
   const prev=local.lee();if(Object.keys(prev).length&&!confirm('Esto reemplaza todos los datos actuales por los de la copia. ¿Continuar?'))return;
@@ -233,12 +237,13 @@ function campos(){const v=F.v,mon=` (${E(cfg.moneda)})`,txt='placeholder="" maxl
   if(F.k==='fijo')h=seg([['ingreso','Ingreso'],['gasto','Gasto']],v.t)+inp('nombre','Nombre',v.nombre,'w',txt)+inp('monto','Monto por mes'+mon,v.monto,'w')+sel('desde','Desde',mm,v.desde)+sel('hasta','Hasta',mm,v.hasta);
   if(F.k==='deuda')h=inp('nombre','Nombre',v.nombre,'w',txt)+inp('saldo','Saldo pendiente'+mon,v.saldo)+sel('desde','Saldo desde',md,v.desde)+inp('tasa','Interés anual (%)',v.tasa)+inp('cuota','Cuota mensual'+mon,v.cuota);
   if(F.k==='inv')h=inp('nombre','Nombre',v.nombre,'w',txt)+inp('saldo','Monto actual'+mon,v.saldo)+sel('desde','Saldo desde',md,v.desde)+inp('tasa','Rendimiento anual (%)',v.tasa)+inp('aporte','Aporte mensual'+mon,v.aporte);
-  if(F.k==='cuenta')h=inp('nombre','Apodo, sin número de cuenta',v.nombre,'w','placeholder="Banco 1" maxlength="40"')+inp('saldo','Saldo de hoy'+mon,v.saldo,'w')+(!F.id&&cfg.saldo>0?`<p class="mut w">Si este dinero ya estaba incluido en Efectivo (${$$(saldoDe(''))}), después hay que corregir el efectivo.</p>`:'');
+  if(F.k==='cuenta'&&v.t==='cred')h=(F.id?'':seg([['uso','Mi dinero'],['cred','Crédito']],v.t))+inp('nombre','Apodo, sin número de cuenta',v.nombre,'w','placeholder="Crédito 1" maxlength="40"')+inp('limite','Monto que me prestan'+mon,v.limite)+inp('dia','Devolver antes del día',v.dia,'','inputmode="numeric" placeholder="2"')+inp('saldo','Cuánto debo hoy'+mon,v.saldo,'w')+'<p class="mut w">Es dinero prestado: no registrarlo como ingreso. Lo que cobra el banco va aparte, como gasto.</p>';
+  else if(F.k==='cuenta')h=(F.id?'':seg([['uso','Mi dinero'],['cred','Crédito']],v.t))+inp('nombre','Apodo, sin número de cuenta',v.nombre,'w','placeholder="Banco 1" maxlength="40"')+inp('saldo','Saldo de hoy'+mon,v.saldo,'w')+(!F.id&&cfg.saldo>0?`<p class="mut w">Si este dinero ya estaba incluido en Efectivo (${$$(saldoDe(''))}), después hay que corregir el efectivo.</p>`:'');
   if(F.k==='cfg')h=inp('saldo','Efectivo en mano hoy, sin contar bancos',v.saldo,'w')+inp('variable','Gasto variable por mes, sin los gastos fijos',v.variable,'w')+inp('moneda','Moneda',v.moneda,'w','maxlength="5"');
   $('campos').innerHTML=h}
 function recoger(){for(const e of $('campos').querySelectorAll('[name]'))F.v[e.name]=e.value}
 const guardaF=()=>window.claude?.hot?.snapshot?.(()=>{if(F)recoger();return{tab,mes,F}});
-function abrir(k,v={},id=null){const b={mov:{t:'gasto',cat:'Comida',fecha:hoy(),cta:ultCta()},fijo:{t:'gasto',desde:0,hasta:11},deuda:{desde:Math.min(mesActual(),11)},inv:{desde:Math.min(mesActual(),11)},cfg:{},cuenta:{}}[k];
+function abrir(k,v={},id=null){const b={mov:{t:'gasto',cat:'Comida',fecha:hoy(),cta:ultCta()},fijo:{t:'gasto',desde:0,hasta:11},deuda:{desde:Math.min(mesActual(),11)},inv:{desde:Math.min(mesActual(),11)},cfg:{},cuenta:{t:'uso'}}[k];
   F={k,id,v:{...b,...v},fe:!!id};mostrar()}
 function mostrar(){$('dt').textContent=(F.id?'Editar ':k2[F.k][1]+' ')+k2[F.k][0];$('err').textContent='';$('bor').hidden=!F.id||F.k==='cfg';$('gua').disabled=false;campos();if(!$('dlg').open)$('dlg').showModal();if(F.k==='mov'&&!F.id)$('f-monto')?.focus()}
 const k2={mov:['movimiento','Nuevo'],fijo:['monto fijo','Nuevo'],deuda:['deuda','Nueva'],inv:['inversión','Nueva'],cfg:['efectivo y gasto variable','Cargar'],cuenta:['cuenta','Nueva']};
@@ -254,7 +259,8 @@ $('frm').onsubmit=async ev=>{ev.preventDefault();if(!F)return;recoger();const v=
     if(v.t==='trans'){if(!$('f-hacia'))return bad('Primero hay que agregar una cuenta.');o.hacia=v.hacia||'';if(o.hacia===o.cta)return bad('Elegir dos cuentas distintas.')}
     else if(v.t==='gasto'||v.t==='ingreso')o.cat=v.cat;else{if(!$('f-ref'))return bad('Falta elegir a qué corresponde.');o.ref=v.ref}}
   else if(F.k==='cuenta'){const nombre=(v.nombre||'').trim(),s=String(v.saldo??'').trim()===''?0:leer(v.saldo);if(!nombre)return bad('Falta el apodo.');if(/\d{6,}/.test(nombre.replace(/[\s.-]/g,'')))return bad('Mejor un apodo sin el número de cuenta.');if(!(Math.abs(s)<1e12))return bad('Revisar el saldo: tiene que ser un número.');
-    o={k:'cuenta',nombre,saldo:r2(s-(F.id?neto(F.id):0))}}
+    const cr=v.t==='cred';o={k:'cuenta',t:cr?'cred':'uso',nombre,saldo:r2((cr?-s:s)-(F.id?neto(F.id):0))};
+    if(cr){o.limite=n('limite');o.dia=+String(v.dia).trim();if(!(o.limite>0))return bad('Falta el monto que presta el banco.');if(!Number.isInteger(o.dia)||o.dia<1||o.dia>31)return bad('El día tiene que ser un número del 1 al 31.')}}
   else if(F.k==='cfg'){const s=String(v.saldo??'').trim()===''?0:leer(v.saldo);o={k:'cfg',saldo:Math.abs(s)<1e12?r2(s-neto('')):NaN,variable:n('variable'),moneda:(v.moneda||'').trim()||'Bs'};if(isNaN(o.saldo+o.variable))return bad('Revisar los montos: tienen que ser números.')}
   else{const nombre=(v.nombre||'').trim();if(!nombre)return bad('Falta el nombre.');o={k:F.k,nombre,desde:+v.desde};
     if(F.k==='fijo'){o.t=v.t;o.monto=n('monto');o.hasta=+v.hasta;if(!(o.monto>0))return bad('Falta el monto, mayor que cero.');if(o.hasta<o.desde)return bad('«Hasta» no puede ser antes de «Desde».')}
@@ -269,7 +275,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
   if(d.tab){tab=d.tab;pintar();scrollTo(0,0);guardaF()}
   else if(d.new){const[k,t]=d.new.split(':');abrir(k,k==='cfg'?{...cfg,saldo:hayCfg?saldoDe(''):'',variable:cfg.variable||''}:t?{t}:{})}
   else if(d.ed==='config')abrir('cfg',{...cfg,saldo:hayCfg?saldoDe(''):'',variable:cfg.variable||''},'config');
-  else if(d.ed){const o=items.find(x=>x.id===d.ed);if(o)abrir(o.k,o.k==='cuenta'?{...o,saldo:saldoDe(o.id)}:o,o.id)}
+  else if(d.ed){const o=items.find(x=>x.id===d.ed);if(o)abrir(o.k,o.k==='cuenta'?{...o,saldo:o.t==='cred'?r2(-saldoDe(o.id)):saldoDe(o.id)}:o,o.id)}
+  else if(d.dev){const o=items.find(x=>x.id===d.dev),s=de('cuenta').find(c=>c.t!=='cred');if(o)abrir('mov',{t:'trans',cta:s?.id||'',hacia:o.id,monto:debe(o)})}
   else if(d.pay){const o=items.find(x=>x.id===d.pay);if(o)abrir('mov',{t:o.k,ref:o.id,monto:(o.k==='deuda'?o.cuota:o.aporte)||''})}
   else if(b.id==='copia')copia();
   else if(b.id==='finp'){if(!confirm('Se borran todos los movimientos de diciembre de 2026. El plan, las deudas y las inversiones quedan. ¿Continuar?'))return;const prev=local.lee();
