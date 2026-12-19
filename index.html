@@ -99,10 +99,11 @@ if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch((
 }
 </script>
 <script id="calc">
-// Cálculo puro: todo parte del 1 de enero de 2027.
+// Cálculo puro. Los meses se numeran -1 (diciembre de 2026, piloto desde el día 19) y 0 a 11 (2027).
+const INI='2026-12-19',FIN='2027-12-31',mi=f=>(+f.slice(0,4)-2027)*12+ +f.slice(5,7)-1,nomMes=m=>m<0?'Diciembre':MES[m];
 const MES=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 const r2=n=>Math.round(n*100)/100, sum=(a,f)=>a.reduce((s,x)=>s+f(x),0);
-function mesActual(d=new Date()){const y=d.getFullYear();return y<2027?0:y>2027?12:d.getMonth()}
+function mesActual(d=new Date()){const y=d.getFullYear();return y<2027?-1:y>2027?12:d.getMonth()}
 function leer(s,pct){s=String(s).trim().replace(/[^\d.,-]/g,'');if(!s)return NaN;
   const p=s.lastIndexOf('.'),c=s.lastIndexOf(','),i=Math.max(p,c);
   if(i<0)return +s;
@@ -114,17 +115,17 @@ function proyectar(items,cfg,cur,recorte=0){
   const de=k=>items.filter(x=>x.k===k),mov=de('mov'),F=de('fijo'),D=de('deuda'),I=de('inv');
   const db={},ib={};D.forEach(d=>db[d.id]=0);I.forEach(d=>ib[d.id]=0);
   const ahora={};let caja=cfg.saldo||0;const filas=[];
-  for(let m=0;m<12;m++){
-    const M=mov.filter(x=>+x.fecha.slice(5,7)-1===m),de=t=>M.filter(x=>x.t===t),fut=m>=cur;
+  for(let m=-1;m<12;m++){
+    const M=mov.filter(x=>mi(x.fecha)===m),de=t=>M.filter(x=>x.t===t),fut=m>=cur;
     const pl=t=>sum(F.filter(f=>f.t===t&&m>=f.desde&&m<=f.hasta),f=>f.monto);
     const fijoR=sum(de('ingreso').filter(x=>x.cat==='Ingreso fijo'),x=>x.monto),extra=sum(de('ingreso'),x=>x.monto)-fijoR;
-    const gasR=sum(de('gasto'),x=>x.monto),planG=pl('gasto')+(cfg.variable||0)*(1-recorte),planI=pl('ingreso');
+    const gasR=sum(de('gasto'),x=>x.monto),planG=pl('gasto')+(cfg.variable||0)*(1-recorte)*(m<0?13/31:1),planI=pl('ingreso');
     const ing=(fut?Math.max(fijoR,planI):fijoR)+extra,gas=fut?Math.max(gasR,planG):gasR;
     const lado=(L,bal,t,cuota,deuda)=>{const A=de(t);let tot=sum(A.filter(x=>!L.some(d=>d.id===x.ref)),x=>x.monto);
-      for(const d of L){if(m===d.desde)bal[d.id]=d.saldo;const a=sum(A.filter(x=>x.ref===d.id),x=>x.monto),k=1+(d.tasa||0)/1200;
-        if(m===Math.max(cur,d.desde))ahora[d.id]={saldo:Math.max(0,bal[d.id]+(deuda?-a:a)),pagado:a>0,desde:m};
+      for(const d of L){const ds=d.desde<=0?-1:d.desde;if(m===ds)bal[d.id]=d.saldo;const a=sum(A.filter(x=>x.ref===d.id),x=>x.monto),k=m<0?1:1+(d.tasa||0)/1200;
+        if(m===Math.max(cur,ds))ahora[d.id]={saldo:Math.max(0,bal[d.id]+(deuda?-a:a)),pagado:a>0,desde:m};
         const b=bal[d.id]*k;let p=a;
-        if(fut&&m>=d.desde)p=Math.max(a,deuda?Math.min(d[cuota]||0,b):d[cuota]||0);
+        if(fut&&m>=0&&m>=ds)p=Math.max(a,deuda?Math.min(d[cuota]||0,b):d[cuota]||0);
         bal[d.id]=deuda?Math.max(0,b-p):b+p;tot+=p}
       return tot};
     const pagos=lado(D,db,'deuda','cuota',true),aportes=lado(I,ib,'inv','aporte',false);
@@ -144,24 +145,24 @@ let tab='mes',mes=Math.min(mesActual(),11),items=[],cfg={moneda:'Bs',saldo:0,var
 const nf=new Intl.NumberFormat('es-BO',{maximumFractionDigits:0}),nf2=new Intl.NumberFormat('es-BO',{minimumFractionDigits:2,maximumFractionDigits:2});
 const num=n=>{n=r2(n);const a=Math.abs(n);return(n<0?'−':'')+(a%1&&a<10000?nf2:nf).format(a)},ent=n=>(Math.round(n)<0?'−':'')+nf.format(Math.abs(Math.round(n))),$$=n=>E(cfg.moneda)+' '+num(n);
 const de=k=>items.filter(x=>x.k===k);
-const hoy=()=>{const d=new Date(),s=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');return s<'2027-01-01'?'2027-01-01':s>'2027-12-31'?'2027-12-31':s};
+const hoy=()=>{const d=new Date(),s=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');return s<INI?INI:s>FIN?FIN:s};
 const fila=(id,a,b,c)=>`<button class="row" data-ed="${E(id)}"><span>${a}<br><small>${b}</small></span><b>${c}</b></button>`;
 const cuando=i=>MES[i%12].toLowerCase()+' de '+(2027+Math.floor(i/12));
 
 function pintarMovs(){
-  const q=$('busca').value.toLowerCase(),L=de('mov').filter(x=>+x.fecha.slice(5,7)-1===mes).sort((a,b)=>b.fecha.localeCompare(a.fecha)||(b.ts||0)-(a.ts||0));
+  const q=$('busca').value.toLowerCase(),L=de('mov').filter(x=>mi(x.fecha)===mes).sort((a,b)=>b.fecha.localeCompare(a.fecha)||(b.ts||0)-(a.ts||0));
   const nom=x=>x.t==='deuda'||x.t==='inv'?(items.find(i=>i.id===x.ref)?.nombre||(x.t==='deuda'?'Deuda eliminada':'Inversión eliminada')):x.cat;
   const V=L.filter(x=>(nom(x)+' '+(x.nota||'')).toLowerCase().includes(q));
-  $('movs').innerHTML=V.map(x=>fila(x.id,E(nom(x)),+x.fecha.slice(8)+' de '+MES[mes].toLowerCase()+(x.t==='deuda'?' · pago de deuda':x.t==='inv'?' · aporte':'')+(x.nota?' · '+E(x.nota):''),(x.t==='ingreso'?'+':'−')+' '+$$(x.monto))).join('')||`<p class="mut" style="padding:16px 0">${L.length?'Nada coincide con la búsqueda.':'Sin movimientos en '+MES[mes].toLowerCase()+'.'}</p>`}
+  $('movs').innerHTML=V.map(x=>fila(x.id,E(nom(x)),+x.fecha.slice(8)+' de '+nomMes(mes).toLowerCase()+(x.t==='deuda'?' · pago de deuda':x.t==='inv'?' · aporte':'')+(x.nota?' · '+E(x.nota):''),(x.t==='ingreso'?'+':'−')+' '+$$(x.monto))).join('')||`<p class="mut" style="padding:16px 0">${L.length?'Nada coincide con la búsqueda.':'Sin movimientos en '+nomMes(mes).toLowerCase()+'.'}</p>`}
 
 function pintar(){
-  const cur=mesActual(),P=proyectar(items,cfg,cur),f=P.filas[mes];
+  const cur=mesActual(),P=proyectar(items,cfg,cur),f=P.filas[mes+1];
   TABS.forEach(([t])=>$('v-'+t).hidden=t!==tab);$('fab').hidden=tab==='plan';
   $('tabs').innerHTML=TABS.map(([t,n])=>`<button data-tab="${t}" ${t===tab?'aria-current="page"':''}>${n}</button>`).join('');
   // Mes
-  $('mn').textContent=MES[mes]+' 2027';$('ant').disabled=mes===0;$('sig').disabled=mes===11;
-  const plan=f.planG,tope=Math.max(plan,f.gasR)||1000,x=f.gasR/tope*100,d=new Date(),esHoy=d.getFullYear()===2027&&d.getMonth()===mes,dias=new Date(2027,mes+1,0).getDate(),rit=plan*d.getDate()/dias;
-  const cats={};de('mov').filter(v=>v.t==='gasto'&&+v.fecha.slice(5,7)-1===mes).forEach(v=>cats[v.cat]=(cats[v.cat]||0)+v.monto);
+  $('mn').textContent=nomMes(mes)+(mes<0?' 2026 · piloto':' 2027');$('ant').disabled=mes===-1;$('sig').disabled=mes===11;
+  const plan=f.planG,tope=Math.max(plan,f.gasR)||1000,x=f.gasR/tope*100,d=new Date(),esHoy=cur===mes&&mes<12,dias=new Date(2027,mes+1,0).getDate(),rit=mes<0?plan*Math.max(0,d.getDate()-18)/13:plan*d.getDate()/dias;
+  const cats={};de('mov').filter(v=>v.t==='gasto'&&mi(v.fecha)===mes).forEach(v=>cats[v.cat]=(cats[v.cat]||0)+v.monto);
   const C=Object.entries(cats).sort((a,b)=>b[1]-a[1]),vacio=listo&&!hayCfg&&!de('fijo').length;
   $('mes').innerHTML=(vacio?`<div class="card"><h3>Para empezar a proyectar</h3><p class="mut">Con estos datos la app calcula todo el año.</p><div class="fl"><button class="pri" data-new="cfg">Dinero inicial y gasto variable</button><button data-new="fijo">Sueldo o gasto fijo</button><button data-new="deuda">Deuda</button><button data-new="inv">Inversión</button></div></div>`:'')+
   `<p class="mut">${plan?(f.gasR>plan?'Gasto por encima del plan':'Queda para gastar'):'Gastado este mes'}</p><p class="big">${$$(plan?Math.abs(plan-f.gasR):f.gasR)}</p>
@@ -171,18 +172,18 @@ function pintar(){
   ${C.length?'<h2>En qué se fue</h2>'+C.map(([n,v])=>`<div class="fl sp"><span>${E(n)}</span><span>${$$(v)}</span></div><div class="bar"><i style="width:${v/C[0][1]*100}%"></i></div>`).join(''):''}`;
   pintarMovs();
   // Proyección
-  const rec=+$('rec').value/100,Q=proyectar(items,cfg,cur,rec),q=Q.filas,u=q[11],neg=q.find(z=>!z.real&&z.caja<0);
+  const rec=+$('rec').value/100,Q=proyectar(items,cfg,cur,rec),q=Q.filas,u=q[12],neg=q.find(z=>!z.real&&z.caja<0);
   $('recv').textContent=$('rec').value+' %';
-  $('rect').innerHTML=cfg.variable?(rec?`Cerrarías el año con ${$$(u.neto-P.filas[11].neto)} más.`:'Mover el control para ver el efecto en todo el año.'):'Primero hay que cargar el gasto variable mensual en Plan.';
+  $('rect').innerHTML=cfg.variable?(rec?`Cerrarías el año con ${$$(u.neto-P.filas[12].neto)} más.`:'Mover el control para ver el efecto en todo el año.'):'Primero hay que cargar el gasto variable mensual en Plan.';
   const hi=Math.max(0,...q.map(z=>z.caja)),lo=Math.min(0,...q.map(z=>z.caja)),R=hi-lo||1;
   $('pro1').innerHTML=`<p class="mut" style="margin-top:8px">Patrimonio estimado al 31 de diciembre de 2027</p><p class="big">${$$(u.neto)}</p>
   <div class="trio"><span><small>Efectivo</small><b>${$$(u.caja)}</b></span><span><small>Inversiones</small><b>${$$(u.inv)}</b></span><span><small>Deudas</small><b>${$$(u.deu)}</b></span></div>
-  ${neg?`<p class="warn" style="margin-top:14px">En ${MES[neg.m].toLowerCase()} faltaría efectivo: ${$$(neg.caja)}.</p>`:''}
-  <h2>Efectivo a fin de cada mes</h2><div class="cols" role="img" aria-label="Efectivo por mes; el detalle está en la tabla">${q.map(z=>`<div><i class="${z.caja<0?'n':z.real?'r':''}" style="top:${(hi-Math.max(0,z.caja))/R*100}%;height:${Math.abs(z.caja)/R*100}%"></i></div>`).join('')}</div><div class="lab">${MES.map(n=>`<span>${n[0]}</span>`).join('')}</div><small>Negro o blanco: meses cerrados. Gris: proyección. Naranja: falta efectivo.</small>`;
-  $('pro2').innerHTML=`<h2>Mes a mes</h2><table><thead><tr><th>Mes</th><th>Entra</th><th>Sale</th><th>Efectivo</th></tr></thead><tbody>${q.map(z=>`<tr><td>${MES[z.m].slice(0,3)}</td><td>${ent(z.ing)}</td><td>${ent(z.gas+z.pagos+z.aportes)}</td><td class="${z.caja<0?'warn':''}">${ent(z.caja)}</td></tr>`).join('')}</tbody></table><p class="mut" style="margin-top:10px">Los meses cerrados usan lo registrado. En los demás se toma lo mayor entre lo planeado y lo registrado, más los ingresos extras ya cobrados. «Sale» incluye gastos, cuotas y aportes.</p>`;
+  ${neg?`<p class="warn" style="margin-top:14px">En ${nomMes(neg.m).toLowerCase()} faltaría efectivo: ${$$(neg.caja)}.</p>`:''}
+  <h2>Efectivo a fin de cada mes</h2><div class="cols" role="img" aria-label="Efectivo por mes; el detalle está en la tabla">${q.map(z=>`<div><i class="${z.caja<0?'n':z.real?'r':''}" style="top:${(hi-Math.max(0,z.caja))/R*100}%;height:${Math.abs(z.caja)/R*100}%"></i></div>`).join('')}</div><div class="lab">${q.map(z=>`<span>${nomMes(z.m)[0]}</span>`).join('')}</div><small>Negro o blanco: meses cerrados. Gris: proyección. Naranja: falta efectivo.</small>`;
+  $('pro2').innerHTML=`<h2>Mes a mes</h2><table><thead><tr><th>Mes</th><th>Entra</th><th>Sale</th><th>Efectivo</th></tr></thead><tbody>${q.map(z=>`<tr><td>${z.m<0?'Dic 26':MES[z.m].slice(0,3)}</td><td>${ent(z.ing)}</td><td>${ent(z.gas+z.pagos+z.aportes)}</td><td class="${z.caja<0?'warn':''}">${ent(z.caja)}</td></tr>`).join('')}</tbody></table><p class="mut" style="margin-top:10px">Los meses cerrados usan lo registrado. En los demás se toma lo mayor entre lo planeado y lo registrado, más los ingresos extras ya cobrados. «Sale» incluye gastos, cuotas y aportes. Diciembre de 2026 va desde el día 19: cuenta lo registrado y la parte proporcional del gasto variable, sin montos fijos ni cuotas previstas.</p>`;
   // Deudas
   const D=de('deuda').map(d=>({...d,...{a:P.ahora[d.id]}})).sort((a,b)=>b.tasa-a.tasa),viva=D.filter(d=>d.a.saldo>.005);
-  const ini=d=>d.a.desde+(d.a.pagado?1:0);
+  const ini=d=>d.a.desde<0?0:d.a.desde+(d.a.pagado?1:0);
   $('deu1').innerHTML=`<p class="mut" style="margin-top:8px">Deuda total pendiente</p><p class="big" style="margin-bottom:20px">${$$(sum(viva,d=>d.a.saldo))}</p>`;
   $('simc').hidden=!viva.length;
   if(viva.length){const t=viva[0],e=leer($('extra').value),A=liquidar(t.a.saldo,t.tasa,t.cuota),B=liquidar(t.a.saldo,t.tasa,t.cuota+(e||0));
@@ -191,12 +192,12 @@ function pintar(){
     return`<div class="card"><div class="fl sp"><h3>${E(d.nombre)}</h3><b>${$$(s)}</b></div><div class="bar"><i style="width:${p}%"></i></div><small>${Math.round(p)} % pagado · ${num(d.tasa)} % anual · cuota ${$$(d.cuota)}</small><p class="${L?'':'warn'}">${s<=.005?'Pagada.':L?`Termina en ${cuando(ini(d)+Math.max(L.n,1)-1)}. Interés restante: ${$$(L.int)}.`:'La cuota no alcanza para terminar de pagarla.'}</p><div class="fl"><button data-pay="${E(d.id)}">Registrar pago</button><button data-ed="${E(d.id)}">Editar</button></div></div>`}).join('')+`${D.length?'':'<p class="mut" style="margin-bottom:12px">Sin deudas cargadas. Con saldo, tasa y cuota se ve cuándo termina cada una.</p>'}<button data-new="deuda">Agregar deuda</button>`;
   // Inversiones
   const I=de('inv');
-  $('inv').innerHTML=`<p class="mut" style="margin-top:8px">Inversiones hoy</p><p class="big">${$$(sum(I,i=>P.ahora[i.id].saldo))}</p><p style="margin:10px 0 20px">A diciembre de 2027: ${$$(P.filas[11].inv)}</p>`+I.map(i=>{const s=P.ahora[i.id].saldo;let b=s;const t=(i.tasa||0)/1200;for(let n=0;n<60;n++)b=b*(1+t)+(i.aporte||0);
+  $('inv').innerHTML=`<p class="mut" style="margin-top:8px">Inversiones hoy</p><p class="big">${$$(sum(I,i=>P.ahora[i.id].saldo))}</p><p style="margin:10px 0 20px">A diciembre de 2027: ${$$(P.filas[12].inv)}</p>`+I.map(i=>{const s=P.ahora[i.id].saldo;let b=s;const t=(i.tasa||0)/1200;for(let n=0;n<60;n++)b=b*(1+t)+(i.aporte||0);
     return`<div class="card"><div class="fl sp"><h3>${E(i.nombre)}</h3><b>${$$(s)}</b></div><small>${num(i.tasa)} % anual supuesto · aporte ${$$(i.aporte)} al mes</small><p>En 5 años, a ese ritmo: ${$$(b)}</p><div class="fl"><button data-pay="${E(i.id)}">Registrar aporte</button><button data-ed="${E(i.id)}">Editar</button></div></div>`}).join('')+`${I.length?'':'<p class="mut" style="margin-bottom:12px">Sin inversiones cargadas. También sirve para un ahorro o un depósito a plazo fijo.</p>'}<button data-new="inv">Agregar inversión</button><p class="mut" style="margin-top:20px">La tasa es un supuesto propio: el rendimiento real puede ser menor o negativo.</p>`;
   // Plan
   const fj=t=>de('fijo').filter(z=>z.t===t).map(z=>fila(z.id,E(z.nombre),z.desde===z.hasta?MES[z.desde]:MES[z.desde]+' a '+MES[z.hasta].toLowerCase(),$$(z.monto))).join('')||'<p class="mut" style="padding:10px 0">Nada cargado.</p>';
-  $('plan').innerHTML=`<h2 style="margin-top:8px">Base</h2>${fila('config','Dinero disponible','Al 1 de enero de 2027',$$(cfg.saldo))}${fila('config','Gasto variable','Comida, transporte y otros, por mes',$$(cfg.variable))}${fila('config','Moneda','Símbolo que se muestra',E(cfg.moneda))}
-  <h2>Ingresos fijos</h2>${fj('ingreso')}<button data-new="fijo:ingreso" style="margin-top:12px">Agregar ingreso fijo</button><h2>Gastos fijos</h2>${fj('gasto')}<button data-new="fijo:gasto" style="margin-top:12px">Agregar gasto fijo</button><p class="mut" style="margin-top:14px">Las cuotas de deudas y los aportes se suman solos; no hace falta repetirlos aquí.</p><h2>Respaldo</h2><p class="mut" style="margin-bottom:12px">Los datos están solo en este teléfono. ${ultima()} Conviene guardar una copia cada semana en iCloud Drive.</p><div class="fl"><button id="copia" class="pri">Guardar copia</button><button id="rest">Restaurar copia</button><button id="csv">Copiar movimientos para Excel</button></div>`;
+  $('plan').innerHTML=`<h2 style="margin-top:8px">Base</h2>${fila('config','Dinero disponible','Al 19 de diciembre de 2026',$$(cfg.saldo))}${fila('config','Gasto variable','Comida, transporte y otros, por mes',$$(cfg.variable))}${fila('config','Moneda','Símbolo que se muestra',E(cfg.moneda))}
+  <h2>Ingresos fijos</h2>${fj('ingreso')}<button data-new="fijo:ingreso" style="margin-top:12px">Agregar ingreso fijo</button><h2>Gastos fijos</h2>${fj('gasto')}<button data-new="fijo:gasto" style="margin-top:12px">Agregar gasto fijo</button><p class="mut" style="margin-top:14px">Las cuotas de deudas y los aportes se suman solos; no hace falta repetirlos aquí.</p>${de('mov').some(x=>mi(x.fecha)<0)?'<h2>Piloto de diciembre</h2><p class="mut" style="margin-bottom:12px">Si fueron datos reales, dejarlos: 2027 sigue desde ahí. Si fueron pruebas, borrarlos y actualizar el dinero disponible.</p><button id="finp">Borrar movimientos de diciembre</button>':''}<h2>Respaldo</h2><p class="mut" style="margin-bottom:12px">Los datos están solo en este teléfono. ${ultima()} Conviene guardar una copia cada semana en iCloud Drive.</p><div class="fl"><button id="copia" class="pri">Guardar copia</button><button id="rest">Restaurar copia</button><button id="csv">Copiar movimientos para Excel</button></div>`;
 }
 
 // Respaldo
@@ -205,7 +206,7 @@ async function copia(){const n='bitacora-2027-copia-'+new Date().toLocaleDateStr
   try{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});else{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9e4)}
     localStorage.setItem('finanzas2027-copia',Date.now());pintar();avisar('Copia lista.')}catch(e){if(e.name!=='AbortError')avisar('No se pudo crear la copia.')}}
 function valida(j){if(j?.app!=='finanzas2027'||!j.datos||typeof j.datos!=='object')return null;const o={},N=(...v)=>v.every(x=>Number.isFinite(x)&&x>=0),M=x=>Number.isInteger(x)&&x>=0&&x<12;
-  for(const[id,d]of Object.entries(j.datos)){const ok=d&&(d.k==='cfg'?N(d.saldo,d.variable):d.k==='mov'?N(d.monto)&&/^2027-(0[1-9]|1[0-2])-\d\d$/.test(d.fecha)&&['gasto','ingreso','deuda','inv'].includes(d.t):d.k==='fijo'?N(d.monto)&&M(d.desde)&&M(d.hasta):d.k==='deuda'?N(d.saldo,d.tasa,d.cuota)&&M(d.desde):d.k==='inv'?N(d.saldo,d.tasa,d.aporte)&&M(d.desde):false);if(!ok)return null;o[id]=d}return o}
+  for(const[id,d]of Object.entries(j.datos)){const ok=d&&(d.k==='cfg'?N(d.saldo,d.variable):d.k==='mov'?N(d.monto)&&/^\d{4}-\d\d-\d\d$/.test(d.fecha)&&d.fecha>=INI&&d.fecha<=FIN&&['gasto','ingreso','deuda','inv'].includes(d.t):d.k==='fijo'?N(d.monto)&&M(d.desde)&&M(d.hasta):d.k==='deuda'?N(d.saldo,d.tasa,d.cuota)&&(d.desde===-1||M(d.desde)):d.k==='inv'?N(d.saldo,d.tasa,d.aporte)&&(d.desde===-1||M(d.desde)):false);if(!ok)return null;o[id]=d}return o}
 $('arch').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;let o=null;try{o=valida(JSON.parse(await f.text()))}catch{}
   if(!o)return avisar('Ese archivo no es una copia válida. No se cambió nada.');
   const prev=local.lee();if(Object.keys(prev).length&&!confirm('Esto reemplaza todos los datos actuales por los de la copia. ¿Continuar?'))return;
@@ -218,16 +219,16 @@ const ops=(L,v)=>L.map(o=>{const[a,b]=Array.isArray(o)?o:[o,o];return`<option va
 const ver=n=>n===undefined||n===''?'':typeof n==='number'?String(n).replace('.',','):n;
 const inp=(n,l,v,c='',a='inputmode="decimal" placeholder="0"')=>`<label class="${c}">${l}<input id="f-${n}" name="${n}" autocomplete="off" ${a} value="${E(ver(v))}"></label>`;
 const sel=(n,l,L,v,c='')=>`<label class="${c}">${l}<select id="f-${n}" name="${n}">${ops(L,v)}</select></label>`;
-const seg=(L,v)=>`<div class="seg w">${L.map(([a,b])=>`<button type="button" data-t="${a}" aria-pressed="${a===v}">${b}</button>`).join('')}</div>`,mm=MES.map((n,i)=>[i,n]);
+const seg=(L,v)=>`<div class="seg w">${L.map(([a,b])=>`<button type="button" data-t="${a}" aria-pressed="${a===v}">${b}</button>`).join('')}</div>`,mm=MES.map((n,i)=>[i,n]),md=[[-1,'Diciembre 2026'],...mm];
 function campos(){const v=F.v,mon=` (${E(cfg.moneda)})`,txt='placeholder="" maxlength="80"';let h='';
   if(F.k==='mov'){const R=de(v.t==='deuda'?'deuda':'inv');
     h=seg([['gasto','Gasto'],['ingreso','Ingreso'],['deuda','Deuda'],['inv','Inversión']],v.t)+inp('monto','Monto'+mon,v.monto,'w m')+
     (v.t==='gasto'?sel('cat','Categoría',GC,v.cat):v.t==='ingreso'?sel('cat','Tipo de ingreso',IC,v.cat):R.length?sel('ref',v.t==='deuda'?'Deuda':'Inversión',R.map(x=>[x.id,x.nombre]),v.ref):`<p class="warn">Primero hay que agregarla en ${v.t==='deuda'?'Deudas':'Inversión'}.</p>`)+
-    inp('fecha','Fecha',v.fecha,'','type="date" min="2027-01-01" max="2027-12-31" required')+inp('nota','Nota (opcional)',v.nota,'w',txt)}
+    inp('fecha','Fecha',v.fecha,'','type="date" min="2026-12-19" max="2027-12-31" required')+inp('nota','Nota (opcional)',v.nota,'w',txt)}
   if(F.k==='fijo')h=seg([['ingreso','Ingreso'],['gasto','Gasto']],v.t)+inp('nombre','Nombre',v.nombre,'w',txt)+inp('monto','Monto por mes'+mon,v.monto,'w')+sel('desde','Desde',mm,v.desde)+sel('hasta','Hasta',mm,v.hasta);
-  if(F.k==='deuda')h=inp('nombre','Nombre',v.nombre,'w',txt)+inp('saldo','Saldo pendiente'+mon,v.saldo)+sel('desde','Al inicio de',mm,v.desde)+inp('tasa','Interés anual (%)',v.tasa)+inp('cuota','Cuota mensual'+mon,v.cuota);
-  if(F.k==='inv')h=inp('nombre','Nombre',v.nombre,'w',txt)+inp('saldo','Monto actual'+mon,v.saldo)+sel('desde','Al inicio de',mm,v.desde)+inp('tasa','Rendimiento anual (%)',v.tasa)+inp('aporte','Aporte mensual'+mon,v.aporte);
-  if(F.k==='cfg')h=inp('saldo','Dinero disponible al 1 de enero de 2027',v.saldo,'w')+inp('variable','Gasto variable por mes, sin los gastos fijos',v.variable,'w')+inp('moneda','Moneda',v.moneda,'w','maxlength="5"');
+  if(F.k==='deuda')h=inp('nombre','Nombre',v.nombre,'w',txt)+inp('saldo','Saldo pendiente'+mon,v.saldo)+sel('desde','Saldo desde',md,v.desde)+inp('tasa','Interés anual (%)',v.tasa)+inp('cuota','Cuota mensual'+mon,v.cuota);
+  if(F.k==='inv')h=inp('nombre','Nombre',v.nombre,'w',txt)+inp('saldo','Monto actual'+mon,v.saldo)+sel('desde','Saldo desde',md,v.desde)+inp('tasa','Rendimiento anual (%)',v.tasa)+inp('aporte','Aporte mensual'+mon,v.aporte);
+  if(F.k==='cfg')h=inp('saldo','Dinero disponible al 19 de diciembre de 2026',v.saldo,'w')+inp('variable','Gasto variable por mes, sin los gastos fijos',v.variable,'w')+inp('moneda','Moneda',v.moneda,'w','maxlength="5"');
   $('campos').innerHTML=h}
 function recoger(){for(const e of $('campos').querySelectorAll('[name]'))F.v[e.name]=e.value}
 const guardaF=()=>window.claude?.hot?.snapshot?.(()=>{if(F)recoger();return{tab,mes,F}});
@@ -242,7 +243,7 @@ const fallo=e=>e?.code==='quota_exceeded'?'No queda espacio para guardar más da
 async function escribir(id,o){if(!col||!listo)throw{code:'unavailable'};const{id:_,...b}=o;await(id?col.doc(id):col.doc()).set(b)}
 $('frm').onsubmit=async ev=>{ev.preventDefault();if(!F)return;recoger();const v=F.v,yo=F,bad=m=>{$('err').textContent=m};let o;
   const n=(c,p)=>{const x=String(v[c]??'').trim()===''?0:leer(v[c],p);return x>=0&&x<1e12?(p?x:r2(x)):NaN};
-  if(F.k==='mov'){const m=n('monto');if(!(m>0))return bad('Falta el monto, mayor que cero.');if(!F.fe)v.fecha=hoy();if(!/^2027-\d\d-\d\d$/.test(v.fecha))return bad('La fecha tiene que ser de 2027.');
+  if(F.k==='mov'){const m=n('monto');if(!(m>0))return bad('Falta el monto, mayor que cero.');if(!F.fe)v.fecha=hoy();if(!/^\d{4}-\d\d-\d\d$/.test(v.fecha)||v.fecha<INI||v.fecha>FIN)return bad('La fecha tiene que estar entre el 19 de diciembre de 2026 y el 31 de diciembre de 2027.');
     o={k:'mov',t:v.t,monto:m,fecha:v.fecha,nota:(v.nota||'').trim(),ts:v.ts||Date.now()};
     if(v.t==='gasto'||v.t==='ingreso')o.cat=v.cat;else{if(!$('f-ref'))return bad('Falta elegir a qué corresponde.');o.ref=v.ref}}
   else if(F.k==='cfg'){o={k:'cfg',saldo:n('saldo'),variable:n('variable'),moneda:(v.moneda||'').trim()||'Bs'};if(isNaN(o.saldo+o.variable))return bad('Revisar los montos: tienen que ser números.')}
@@ -250,7 +251,7 @@ $('frm').onsubmit=async ev=>{ev.preventDefault();if(!F)return;recoger();const v=
     if(F.k==='fijo'){o.t=v.t;o.monto=n('monto');o.hasta=+v.hasta;if(!(o.monto>0))return bad('Falta el monto, mayor que cero.');if(o.hasta<o.desde)return bad('«Hasta» no puede ser antes de «Desde».')}
     else{const c=F.k==='deuda'?'cuota':'aporte';o.saldo=n('saldo');o.tasa=n('tasa',1);o[c]=n(c);if(isNaN(o.saldo+o.tasa+o[c]))return bad('Revisar los montos: tienen que ser números.');if(F.k==='deuda'&&!o.saldo)return bad('Falta el saldo pendiente.')}}
   $('gua').disabled=true;bad('');const lento=setTimeout(()=>{if(F===yo)bad('Sigue guardando… la conexión está lenta.')},8000);
-  try{await escribir(F.k==='cfg'?'config':F.id,o);if(o.k==='mov')mes=+o.fecha.slice(5,7)-1;if(F===yo)cerrar();pintar();avisar('Guardado.')}catch(e){if(F===yo)bad(fallo(e))}finally{clearTimeout(lento);$('gua').disabled=false}};
+  try{await escribir(F.k==='cfg'?'config':F.id,o);if(o.k==='mov')mes=mi(o.fecha);if(F===yo)cerrar();pintar();avisar('Guardado.')}catch(e){if(F===yo)bad(fallo(e))}finally{clearTimeout(lento);$('gua').disabled=false}};
 $('bor').onclick=async()=>{const id=F.id,o=items.find(x=>x.id===id);if(!o)return cerrar();$('bor').disabled=true;try{await col.doc(id).delete();cerrar();avisar('Eliminado.',()=>escribir(id,o).catch(e=>avisar(fallo(e))))}catch(e){$('err').textContent='No se pudo eliminar. Intentar de nuevo.'}finally{$('bor').disabled=false}};
 $('cer').onclick=cerrar;
 $('campos').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(!b)return;recoger();const v=F.v;v.t=b.dataset.t;if(F.k==='mov'){v.cat=v.t==='ingreso'?'Trabajo extra':'Comida';v.ref=undefined}campos();guardaF()});
@@ -261,7 +262,9 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
   else if(d.ed==='config')abrir('cfg',cfg,'config');
   else if(d.ed){const o=items.find(x=>x.id===d.ed);if(o)abrir(o.k,o,o.id)}
   else if(d.pay){const o=items.find(x=>x.id===d.pay);if(o)abrir('mov',{t:o.k,ref:o.id,monto:(o.k==='deuda'?o.cuota:o.aporte)||''})}
-  else if(b.id==='copia')copia();else if(b.id==='rest')$('arch').click();
+  else if(b.id==='copia')copia();
+  else if(b.id==='finp'){if(!confirm('Se borran todos los movimientos de diciembre de 2026. El plan, las deudas y las inversiones quedan. ¿Continuar?'))return;const prev=local.lee();
+    try{local.pon(Object.fromEntries(Object.entries(prev).filter(([,d])=>!(d.k==='mov'&&mi(d.fecha)<0))));avisar('Movimientos de diciembre borrados.',()=>local.pon(prev))}catch{avisar('No se pudieron borrar.')}}else if(b.id==='rest')$('arch').click();
   else if(b.id==='csv'){const q=s=>'"'+String(s??'').replace(/^([=+@-])/,"'$1").replace(/"/g,'""')+'"',tx=['Fecha\tTipo\tDetalle\tMonto\tNota',...de('mov').sort((a,c)=>a.fecha.localeCompare(c.fecha)).map(x=>[x.fecha,x.t,q(x.cat||items.find(i=>i.id===x.ref)?.nombre),String(x.monto).replace('.',','),q(x.nota)].join('\t'))].join('\n');
     try{await navigator.clipboard.writeText(tx);avisar('Copiado. Se puede pegar en Excel o Google Sheets.')}catch{avisar('El teléfono no permitió copiar.')}}});
 $('nuevo').onclick=()=>abrir('mov',tab==='deu'?{t:'deuda'}:tab==='inv'?{t:'inv'}:{});
